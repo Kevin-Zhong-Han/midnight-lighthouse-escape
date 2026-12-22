@@ -1,10 +1,10 @@
 # Midnight Lighthouse — The Keeper's Last Watch（午夜燈塔守夜人）
 
-[![make.fun competition](https://make.fun/badge/best-escape-room-game-20261221-1600.svg)](https://make.fun/c/best-escape-room-game-20261221-1600)
-[![Rank](https://make.fun/badge/best-escape-room-game-20261221-1600/Kevin-Zhong-Han/midnight-lighthouse-escape/rank.svg)](https://make.fun/c/best-escape-room-game-20261221-1600)
-[![Reward](https://make.fun/badge/best-escape-room-game-20261221-1600/Kevin-Zhong-Han/midnight-lighthouse-escape/reward.svg)](https://make.fun/c/best-escape-room-game-20261221-1600)
+[![make.fun competition](https://make.fun/badge/best-escape-room-game-20261221-1600.svg)](https://make.fun/bounty/best-escape-room-game-20261221-1600)
+[![Rank](https://make.fun/badge/best-escape-room-game-20261221-1600/Kevin-Zhong-Han/midnight-lighthouse-escape/rank.svg)](https://make.fun/bounty/best-escape-room-game-20261221-1600)
+[![Reward](https://make.fun/badge/best-escape-room-game-20261221-1600/Kevin-Zhong-Han/midnight-lighthouse-escape/reward.svg)](https://make.fun/bounty/best-escape-room-game-20261221-1600)
 
-An original single-screen escape room game built for the [make.fun Best Escape Room Game](https://make.fun/c/best-escape-room-game-20261221-1600) competition. Pure HTML5 Canvas + ES Modules + procedural WebAudio — zero external assets, fonts, images, libraries, or network requests.
+An original single-screen escape room game built for the [make.fun Best Escape Room Game](https://make.fun/bounty/best-escape-room-game-20261221-1600) competition. Pure HTML5 Canvas + ES Modules + procedural WebAudio — zero external assets, fonts, images, libraries, or network requests.
 
 ## Story & Atmosphere
 
