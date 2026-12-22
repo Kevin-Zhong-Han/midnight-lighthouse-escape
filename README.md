@@ -10,11 +10,11 @@ An original single-screen escape room game built for the [make.fun Best Escape R
 
 A midnight storm lashes the coast while a distant ship drifts toward jagged reefs. Inside the cylindrical brass lantern room, the wall clock has stopped, the safe is bolted shut, and the heavy iron exit door is jammed. Solve three chained maritime locks to restore the mechanism, open the door, and guide the vessel safely past the shoals.
 
-## Gameplay & Three Chained Locks
+## Gameplay & Three Chained Locks (v2)
 
-1. **Lock 1 — Secret Logbook & Desk Drawer**: Click the tilted brass-spined logbook on the left bookshelf to reveal the hidden **Brass Key**, then select it from the bottom inventory bar and unlock the **Desk Drawer** to receive the **Keeper's Clue Note** and a **Screwdriver**.
-2. **Lock 2 — Clue in Plain Sight & Wall Safe**: Use the **Screwdriver** to unscrew the safe's bolted brass cover plate, exposing the numeric keypad. Combine the stopped **Wall Clock** (`11:00` → `11`) and the count of bright golden stars on the **Star Chart Poster** (`7` stars → `07`) to enter **`1107`** and retrieve the **Large Gear**.
-3. **Lock 3 — Gear Mechanism & Constellation Dial**: Fit the **Large Gear** onto the **Gear Box** beside the iron door, then align the **Constellation Dial** to the three-symbol sequence marked on the Star Chart (`I → II → III`: **Compass → Crescent → Anchor**). The heavy iron door swings open onto the beacon-lit harbor as the ship sails safely past the reef.
+1. **Lock 1 — Oil Lamp Screwdriver → Bookshelf Plaque → Brass Key → Desk Drawer**: Pick up the **Screwdriver** resting beside the glowing **Oil Lamp** on the desk, unscrew the bolted **Brass Plaque** on the left bookshelf to reveal the **Brass Key**, then unlock the **Desk Drawer** to obtain the **Keeper's Clue Note**.
+2. **Lock 2 — Two-Stage Safe Deduction**: Follow the deduction chain on the Keeper's Note: stopped **Wall Clock** (`11:00` → **`11`**) + bright golden stars on the **Star Chart Poster** (**`7`**) + spine number of the crimson Keeper's Logbook cited in the note (**`#4`**) → enter **`1174`** on the numeric keypad to claim the **Large Gear**.
+3. **Lock 3 — Gear Mechanism & Beacon Flash Rhythm**: Install the **Large Gear** onto the **Gear Box** beside the heavy iron door. The window Fresnel beam begins pulsing a logged 3-step rhythm (`1 flash ✦ Compass → 2 flashes ☾ Crescent → 3 flashes ⚓ Anchor`). Align the **Constellation Dial** to match and open the door onto a golden dawn harbor as the rain clears and the ship passes safely past the reefs.
 
 ## Controls
 

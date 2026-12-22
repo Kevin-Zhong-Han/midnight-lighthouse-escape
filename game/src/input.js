@@ -1,4 +1,4 @@
-// Unified mouse and keyboard input handling for room hotspots, inventory slots, top bar, and modals.
+// Unified mouse and keyboard controls for v2 hotspots, inventory slots, top bar, and modals.
 
 import { HOTSPOTS, INVENTORY_SLOTS, STAGE } from './config.js';
 import { ENDING_BUTTON, TOP_BUTTONS } from './hud.js';
@@ -30,8 +30,12 @@ export function attachInput(canvas, state, view, audio, announce) {
   }
 
   function findHotspot(x, y) {
+    // Search smaller / foreground hotspots first so plaque & screwdriver win over bookshelf/desk.
     for (let i = HOTSPOTS.length - 1; i >= 0; i -= 1) {
-      if (inRect(x, y, HOTSPOTS[i])) return HOTSPOTS[i];
+      const h = HOTSPOTS[i];
+      if (h.id === 'screwdriver' && state.screwdriverPicked) continue;
+      if (h.id === 'plaque' && state.hasKey) continue;
+      if (inRect(x, y, h)) return h;
     }
     return null;
   }
@@ -39,8 +43,7 @@ export function attachInput(canvas, state, view, audio, announce) {
   function findInventorySlot(x, y) {
     const { count, startX, y: sy, w, h, gap } = INVENTORY_SLOTS;
     for (let i = 0; i < count; i += 1) {
-      const rect = { x: startX + i * (w + gap), y: sy, w, h };
-      if (inRect(x, y, rect)) return i;
+      if (inRect(x, y, { x: startX + i * (w + gap), y: sy, w, h })) return i;
     }
     return -1;
   }
@@ -65,7 +68,6 @@ export function attachInput(canvas, state, view, audio, announce) {
     audio.unlock();
     const pt = toStagePoint(event);
 
-    // Top bar controls
     if (inRect(pt.x, pt.y, TOP_BUTTONS.mute)) {
       state.muted = !state.muted;
       audio.setMuted(state.muted);
@@ -82,10 +84,8 @@ export function attachInput(canvas, state, view, audio, announce) {
       return;
     }
 
-    // Ending replay button
     if (state.screen === SCREEN_ENDING) {
-      const replayRect = { x: ENDING_BUTTON.x - 90, y: ENDING_BUTTON.y, w: ENDING_BUTTON.w, h: ENDING_BUTTON.h };
-      if (inRect(pt.x, pt.y, replayRect)) {
+      if (inRect(pt.x, pt.y, ENDING_BUTTON)) {
         resetGameState(state);
         audio.playDialTurn();
         announce('Game restarted.');
@@ -93,7 +93,6 @@ export function attachInput(canvas, state, view, audio, announce) {
       return;
     }
 
-    // Inventory bar clicks
     const slotIdx = findInventorySlot(pt.x, pt.y);
     if (slotIdx >= 0) {
       const itemId = state.inventory[slotIdx];
@@ -101,7 +100,6 @@ export function attachInput(canvas, state, view, audio, announce) {
       return;
     }
 
-    // Active modal clicks
     if (state.modal !== MODAL_NONE) {
       const closeBtn = getModalCloseButton(state.modal);
       if (closeBtn && inRect(pt.x, pt.y, closeBtn)) {
@@ -132,18 +130,14 @@ export function attachInput(canvas, state, view, audio, announce) {
         }
         return;
       }
-      // Clicking outside Note/Chart closes it smoothly
       if (pt.y > STAGE.hudHeight && pt.y < STAGE.inventoryY) {
         state.modal = MODAL_NONE;
       }
       return;
     }
 
-    // Room hotspot interaction
     const spot = findHotspot(pt.x, pt.y);
-    if (spot) {
-      interactHotspot(state, spot.id, audio, announce);
-    }
+    if (spot) interactHotspot(state, spot.id, audio, announce);
   }
 
   function handleKeyDown(event) {
@@ -162,18 +156,15 @@ export function attachInput(canvas, state, view, audio, announce) {
       event.preventDefault();
       return;
     }
-
     if (key === 'm' || key === 'M') {
       state.muted = !state.muted;
       audio.setMuted(state.muted);
       return;
     }
-
     if ((key === 'h' || key === 'H') && (state.hintAvailable || state.hintOpen)) {
       toggleHint(state, audio, announce);
       return;
     }
-
     if (state.screen === SCREEN_ENDING) {
       if (key === 'Enter' || key === ' ') {
         resetGameState(state);
@@ -183,7 +174,6 @@ export function attachInput(canvas, state, view, audio, announce) {
       return;
     }
 
-    // Numeric keypad modal keyboard support
     if (state.modal === MODAL_KEYPAD) {
       if (/^\d$/.test(key)) {
         pressKeypadKey(state, key, audio, announce);
@@ -201,31 +191,23 @@ export function attachInput(canvas, state, view, audio, announce) {
       return;
     }
 
-    // Constellation dial keyboard support
     if (state.modal === MODAL_DIAL) {
       if (key === 'Enter') {
         confirmDial(state, audio, announce);
         event.preventDefault();
-      } else if (key === '1' || key === 'q' || key === 'Q') {
-        rotateDialSlot(state, 0, 1, audio);
-      } else if (key === '2' || key === 'w' || key === 'W') {
-        rotateDialSlot(state, 1, 1, audio);
-      } else if (key === '3' || key === 'e' || key === 'E') {
-        rotateDialSlot(state, 2, 1, audio);
-      }
+      } else if (key === '1' || key === 'q' || key === 'Q') rotateDialSlot(state, 0, 1, audio);
+      else if (key === '2' || key === 'w' || key === 'W') rotateDialSlot(state, 1, 1, audio);
+      else if (key === '3' || key === 'e' || key === 'E') rotateDialSlot(state, 2, 1, audio);
       return;
     }
 
-    // Inventory quick-select keys 1-4
     if (/^[1-5]$/.test(key) && state.modal === MODAL_NONE) {
-      const idx = Number.parseInt(key, 10) - 1;
-      const itemId = state.inventory[idx];
+      const itemId = state.inventory[Number.parseInt(key, 10) - 1];
       if (itemId) selectInventoryItem(state, itemId, audio, announce);
       event.preventDefault();
       return;
     }
 
-    // Keyboard room navigation (Tab / ArrowLeft / ArrowRight / Enter / Space)
     if (key === 'Tab' || key === 'ArrowRight' || key === 'ArrowDown') {
       state.focusIndex = (state.focusIndex + 1) % HOTSPOTS.length;
       state.hoveredId = null;
@@ -243,7 +225,6 @@ export function attachInput(canvas, state, view, audio, announce) {
   canvas.addEventListener('pointermove', handlePointerMove);
   canvas.addEventListener('pointerdown', handlePointerDown);
   window.addEventListener('keydown', handleKeyDown);
-
   return () => {
     canvas.removeEventListener('pointermove', handlePointerMove);
     canvas.removeEventListener('pointerdown', handlePointerDown);

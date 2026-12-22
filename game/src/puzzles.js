@@ -1,6 +1,9 @@
-// All three-lock puzzle rules, item-use checks, keypad validation, dial solution, and hints.
+// V2 three-lock chained puzzle rules:
+// 1. Oil Lamp Screwdriver -> Bookshelf Brass Plaque -> Brass Key -> Desk Drawer -> Clue Note
+// 2. Two-stage Safe code: Clock (11) + Star Chart (7) + Logbook #4 (4) = 1174 -> Large Gear
+// 3. Install Large Gear -> Window Beacon Flash Rhythm -> Constellation Dial -> Iron Door opens
 
-import { HINTS, HOTSPOTS, ITEMS, PUZZLE } from './config.js';
+import { HINTS, HOTSPOTS, ITEMS, JOURNAL_PAGES, PUZZLE } from './config.js';
 import {
   getDialSymbolNames,
   grantItem,
@@ -21,9 +24,10 @@ function hotspotCenter(id) {
 }
 
 export function getCurrentHint(state) {
-  if (!state.hasKey) return HINTS.findKey;
+  if (!state.screwdriverPicked) return HINTS.findScrewdriver;
+  if (!state.plaqueRemoved) return HINTS.removePlaque;
+  if (!state.hasKey) return HINTS.takeKey;
   if (!state.drawerOpen) return HINTS.openDrawer;
-  if (!state.safeCoverRemoved) return HINTS.unscrewSafe;
   if (!state.safeUnlocked) return HINTS.solveSafe;
   if (!state.gearInstalled) return HINTS.installGear;
   return HINTS.solveDial;
@@ -32,23 +36,23 @@ export function getCurrentHint(state) {
 function wrongItemMessage(itemId, hotspotId) {
   const item = ITEMS[itemId];
   if (!item) return null;
+  if (itemId === 'screwdriver' && hotspotId === 'drawer') {
+    return '抽屜是黃銅鎖芯，硬撬會卡住；試試用起子拆開左側書架的「暗格銅牌」！';
+  }
+  if (itemId === 'screwdriver' && hotspotId === 'safe') {
+    return '保險箱是數字密碼鎖，不用螺絲起子。先看書架銅牌吧。';
+  }
   if (itemId === 'key' && hotspotId === 'safe') {
-    return '這把黃銅鑰匙不合保險箱，試試書桌下方的鎖孔抽屜。';
+    return '這把黃銅鑰匙不合保險箱，試試書桌的鎖孔抽屜。';
   }
   if (itemId === 'key' && hotspotId === 'door') {
-    return '厚重鐵門沒有鑰匙孔，需要齒輪與星座轉盤連動開啟。';
+    return '厚重鐵門沒有鑰匙孔，需要裝上齒輪並對齊星座轉盤。';
   }
-  if (itemId === 'screwdriver' && hotspotId === 'drawer') {
-    return '抽屜是黃銅鎖芯，硬撬會卡住，找把鑰匙吧。';
-  }
-  if (itemId === 'screwdriver' && hotspotId === 'door') {
-    return '起子打不開鐵門門栓，先看看牆上保險箱的黃銅螺絲蓋板。';
-  }
-  if (itemId === 'gear' && hotspotId !== 'gearbox') {
+  if (itemId === 'gear' && hotspotId !== 'gearbox' && hotspotId !== 'dial') {
     return '這顆重型大齒輪只契合鐵門左側的齒輪機關。';
   }
   if (itemId === 'note') {
-    return '守夜人紙條是閱讀用的線索，點擊下方紙條可再次檢視。';
+    return '守夜人紙條記載了兩段推理規則，點擊下方紙條即可展開閱讀。';
   }
   return `「${item.name}」似乎不適合用在這裡，換個物件試試看。`;
 }
@@ -58,40 +62,69 @@ export function interactHotspot(state, hotspotId, audio, announce) {
   const item = state.selectedItem;
   const center = hotspotCenter(hotspotId);
 
-  if (hotspotId === 'bookshelf') {
-    if (!state.bookPulled) {
-      state.bookPulled = true;
-      grantItem(state, 'key', 132, 314);
-      markProgress(state);
-      audio.playKey();
-      audio.playPickup();
-      showToast(state, '暗格開啟！獲得「黃銅鑰匙」。', 'good', 4.5);
-      announce('Found Brass Key in the hidden bookshelf compartment.');
-      return;
-    }
-    if (item) {
-      audio.playGentleFail();
-      showToast(state, wrongItemMessage(item, hotspotId), 'warn');
-    } else {
-      showToast(state, '暗格已經空了，這本舊航海日誌記載了無數個暴風夜。', 'info');
+  // Collectible Keeper's Journal pages (independent of inventory slots)
+  if (hotspotId === 'page1' || hotspotId === 'page2' || hotspotId === 'page3') {
+    if (!state.journalPages.includes(hotspotId)) {
+      const page = JOURNAL_PAGES.find((p) => p.id === hotspotId);
+      state.journalPages.push(hotspotId);
+      spawnSparkles(state, center.x, center.y, 16, '#ffd875');
+      audio.playPagePickup();
+      showToast(state, `收進${page.label}（${state.journalPages.length}/3）：${page.quote}`, 'good', 5.2);
+      announce(`Collected Keeper's Journal page (${state.journalPages.length} of 3).`);
     }
     return;
   }
 
-  if (hotspotId === 'drawer') {
-    if (!state.drawerOpen) {
-      if (item === 'key') {
-        state.drawerOpen = true;
-        state.keyUsed = true;
+  // Interactive Keeper's Cat companion!
+  if (hotspotId === 'cat') {
+    state.catMeowTimer = 1.6;
+    audio.playMeow();
+    spawnSparkles(state, state.catX, state.catY - 26, 8, '#ffd875');
+    if (state.catMode === 'rug') {
+      state.catMode = 'walking';
+      state.catTargetX = 772;
+      showToast(state, '「咪嗚～♪」守夜貓伸懶腰，噠噠噠走到窗邊跟著光束看！', 'good', 4.5);
+      announce('The lighthouse cat meows and trots over to the window.');
+    } else {
+      showToast(state, '「咪嗚～呼嚕呼嚕…」牠歪著頭跟著光束轉動。', 'good', 3.6);
+      announce('The lighthouse cat purrs and watches the sweeping beam.');
+    }
+    return;
+  }
+
+  if (hotspotId === 'lamp') {
+    if (!state.screwdriverPicked) {
+      interactHotspot(state, 'screwdriver', audio, announce);
+      return;
+    }
+    showToast(state, '溫熱的黃銅油燈照亮書桌與書架，火光穩定跳動。', 'info');
+    return;
+  }
+
+  if (hotspotId === 'screwdriver') {
+    if (!state.screwdriverPicked) {
+      grantItem(state, 'screwdriver', center.x, center.y);
+      markProgress(state);
+      audio.playPickup();
+      showToast(state, '在油燈旁撿到「螺絲起子」！試著拆下書架的暗格銅牌。', 'good', 4.8);
+      announce('Picked up Screwdriver beside the oil lamp.');
+      return;
+    }
+    showToast(state, '油燈旁的工具已經收進物品欄。', 'info');
+    return;
+  }
+
+  if (hotspotId === 'plaque') {
+    if (!state.plaqueRemoved) {
+      if (item === 'screwdriver') {
+        state.plaqueRemoved = true;
+        state.keyRevealed = true;
         state.selectedItem = null;
-        grantItem(state, 'note', center.x - 28, center.y);
-        grantItem(state, 'screwdriver', center.x + 36, center.y);
+        spawnSparkles(state, center.x, center.y, 18, '#f2cb6e');
         markProgress(state);
-        audio.playKey();
-        audio.playDrawer();
-        audio.playPickup();
-        showToast(state, '抽屜打開！獲得「守夜人紙條」與「螺絲起子」。', 'good', 4.8);
-        announce('Desk drawer unlocked. Found Clue Note and Screwdriver.');
+        audio.playScrewdriver();
+        showToast(state, '銅牌卸下！暗格裡露出閃亮的「黃銅鑰匙」，點一下取出！', 'good', 5.0);
+        announce('Unscrewed bookshelf brass plaque, revealing the Brass Key.');
         return;
       }
       if (item) {
@@ -100,14 +133,73 @@ export function interactHotspot(state, hotspotId, audio, announce) {
         return;
       }
       audio.playGentleFail();
-      showToast(state, '書桌抽屜上鎖了，需要一把黃銅鑰匙。', 'warn');
+      showToast(state, '書架暗格銅牌被黃銅螺絲鎖死，先去油燈旁找「螺絲起子」。', 'warn');
       return;
     }
-    if (item) {
+    if (!state.hasKey) {
+      grantItem(state, 'key', center.x, center.y);
+      markProgress(state);
+      audio.playKey();
+      audio.playPickup();
+      showToast(state, '取得「黃銅鑰匙」！用來解鎖書桌抽屜。', 'good', 4.6);
+      announce('Collected Brass Key from behind the bookshelf plaque.');
+      return;
+    }
+    showToast(state, '暗格已經空了。', 'info');
+    return;
+  }
+
+  if (hotspotId === 'bookshelf') {
+    if (state.keyRevealed && !state.hasKey) {
+      interactHotspot(state, 'plaque', audio, announce);
+      return;
+    }
+    if (!state.plaqueRemoved && item === 'screwdriver') {
+      interactHotspot(state, 'plaque', audio, announce);
+      return;
+    }
+    if (item && item !== 'note') {
       audio.playGentleFail();
       showToast(state, wrongItemMessage(item, hotspotId), 'warn');
+      return;
+    }
+    state.logbookInspected = true;
+    audio.playDialTurn();
+    showToast(state, '書架日誌編號 #1–#6：第 4 號紅皮日誌「守夜人日誌 #4」燙金突出（尾碼 = 4）！', 'good', 5.2);
+    announce('Inspected bookshelf logbooks. Volume 4 is the crimson Keeper Logbook.');
+    return;
+  }
+
+  if (hotspotId === 'drawer') {
+    if (!state.drawerOpen) {
+      if (item === 'key') {
+        state.drawerOpen = true;
+        state.drawerProgress = 1;
+        state.keyUsed = true;
+        state.selectedItem = null;
+        grantItem(state, 'note', center.x, center.y);
+        markProgress(state);
+        audio.playKey();
+        audio.playDrawer();
+        audio.playPickup();
+        showToast(state, '抽屜滑開！獲得「守夜人紙條」，點擊檢視兩段密碼推理規則。', 'good', 5.2);
+        announce('Desk drawer unlocked! Obtained Keeper Clue Note.');
+        return;
+      }
+      if (item) {
+        audio.playGentleFail();
+        showToast(state, wrongItemMessage(item, hotspotId), 'warn');
+        return;
+      }
+      audio.playGentleFail();
+      showToast(state, '書桌抽屜上鎖了，需要先取得書架暗格的「黃銅鑰匙」。', 'warn');
+      return;
+    }
+    if (state.hasNote) {
+      state.modal = MODAL_NOTE;
+      audio.playDialTurn();
     } else {
-      showToast(state, '抽屜裡已無其他物品，紙條與螺絲起子都在物品欄。', 'info');
+      showToast(state, '抽屜裡已無其他物品。', 'info');
     }
     return;
   }
@@ -118,8 +210,8 @@ export function interactHotspot(state, hotspotId, audio, announce) {
       showToast(state, wrongItemMessage(item, hotspotId), 'warn');
       return;
     }
-    showToast(state, '銅鐘停在 11:00 —— 刻著「LAST WATCH · 最後一班」。', 'info', 4.5);
-    announce('The brass wall clock is stopped at 11:00.');
+    showToast(state, '銅鐘停在 11:00 —— 密碼前兩碼 = 11。', 'info', 4.5);
+    announce('Wall clock stopped at 11:00. First two digits are 11.');
     return;
   }
 
@@ -130,45 +222,25 @@ export function interactHotspot(state, hotspotId, audio, announce) {
       return;
     }
     state.modal = MODAL_CHART;
-    showToast(state, '檢視星圖海報：數數發亮的大金星，並記下 I → II → III 順序。', 'info', 4.2);
-    announce('Opened Star Chart poster closeup.');
+    showToast(state, '星圖特寫：共 7 顆發亮大金星（密碼第 3 碼 = 7）。', 'info', 4.5);
+    announce('Opened Star Chart poster closeup showing 7 bright gold stars.');
     return;
   }
 
   if (hotspotId === 'safe') {
-    if (!state.safeCoverRemoved) {
-      if (item === 'screwdriver') {
-        state.safeCoverRemoved = true;
-        state.selectedItem = null;
-        spawnSparkles(state, center.x, center.y, 16, '#ecc46a');
-        markProgress(state);
-        audio.playScrewdriver();
-        showToast(state, '蓋板拆開了！露出數字鍵盤，再點一次即可輸入密碼。', 'good', 4.5);
-        announce('Unscrewed the safe cover plate, revealing the numeric keypad.');
-        return;
-      }
-      if (item) {
+    if (!state.safeUnlocked) {
+      if (item && item !== 'note') {
         audio.playGentleFail();
         showToast(state, wrongItemMessage(item, hotspotId), 'warn');
         return;
       }
-      audio.playGentleFail();
-      showToast(state, '保險箱蓋板被四顆黃銅螺絲鎖住，需要「螺絲起子」。', 'warn');
-      return;
-    }
-    if (!state.safeUnlocked) {
-      if (item && item !== 'note') {
-        audio.playGentleFail();
-        showToast(state, '蓋板已拆下，不用工具，直接點選保險箱輸入 4 位數密碼。', 'info');
-        return;
-      }
       state.selectedItem = null;
       state.modal = MODAL_KEYPAD;
-      showToast(state, '數字鍵盤：由停擺時鐘 (HH) + 大金星數量組成 4 位密碼。', 'info', 4.4);
+      showToast(state, '兩段推理：①時鐘 11:00 → 11  ②金星 7 顆 → 7  ③日誌 #4 → 4', 'info', 4.8);
       announce('Opened safe numeric keypad.');
       return;
     }
-    showToast(state, '保險箱已經開啟，大齒輪已在你的物品欄中。', 'info');
+    showToast(state, '保險箱已開啟，大齒輪已在你的物品欄中。', 'info');
     return;
   }
 
@@ -177,11 +249,14 @@ export function interactHotspot(state, hotspotId, audio, announce) {
       if (item === 'gear') {
         state.gearInstalled = true;
         state.selectedItem = null;
-        spawnSparkles(state, center.x, center.y, 18, '#ffd875');
+        state.signalTimer = 0.2;
+        state.signalPulseFlash = 1;
+        spawnSparkles(state, center.x, center.y, 20, '#ffd875');
         markProgress(state);
         audio.playGearTurn();
-        showToast(state, '大齒輪完美卡入！現在轉動下方的「星座轉盤」。', 'good', 4.5);
-        announce('Large gear installed in the door mechanism.');
+        audio.playBeaconPulse(1);
+        showToast(state, '大齒輪裝好！注意窗外燈塔光束閃爍節奏紀錄，再去轉星座轉盤！', 'good', 5.2);
+        announce('Large gear installed! Window beacon signal rhythm is now flashing.');
         return;
       }
       if (item) {
@@ -190,23 +265,30 @@ export function interactHotspot(state, hotspotId, audio, announce) {
         return;
       }
       audio.playGentleFail();
-      showToast(state, '齒輪箱中央少了一顆大型主齒輪，先開啟牆上保險箱找找。', 'warn');
+      showToast(state, '齒輪箱少了一顆大型主齒輪，先解開牆上保險箱！', 'warn');
+      return;
+    }
+    if (!state.dialSolved) {
+      state.selectedItem = null;
+      state.modal = MODAL_DIAL;
+      audio.playGearTurn();
+      showToast(state, '已打開星座轉盤特寫！用滑鼠或方向鍵對齊三個星座符號。', 'info', 4.2);
+      announce('Opened Constellation Dial closeup from gear box.');
       return;
     }
     audio.playGearTurn();
-    showToast(state, '齒輪正在咬合運轉，把下方星座轉盤對齊 I → II → III 順序。', 'info');
+    showToast(state, '齒輪運作順利，鐵門已經解鎖！', 'info');
     return;
   }
 
   if (hotspotId === 'dial') {
     if (!state.gearInstalled) {
       if (item === 'gear') {
-        // Friendly UX: allow installing gear directly from the dial side too
         interactHotspot(state, 'gearbox', audio, announce);
         return;
       }
       audio.playGentleFail();
-      showToast(state, '轉盤空轉沒有阻力——必須先將「大齒輪」裝上方的齒輪機關。', 'warn');
+      showToast(state, '轉盤空轉沒有阻力——請先將「大齒輪」裝上齒輪機關。', 'warn');
       return;
     }
     if (state.dialSolved) {
@@ -215,7 +297,7 @@ export function interactHotspot(state, hotspotId, audio, announce) {
     }
     state.selectedItem = null;
     state.modal = MODAL_DIAL;
-    showToast(state, '對照星圖海報的 I → II → III 星座順序旋轉轉盤。', 'info', 4.2);
+    showToast(state, '依光束閃爍紀錄：1閃 羅盤 → 2閃 新月 → 3閃 錨星。', 'info', 4.5);
     announce('Opened Constellation Dial.');
     return;
   }
@@ -228,21 +310,20 @@ export function interactHotspot(state, hotspotId, audio, announce) {
         return;
       }
       audio.playGentleFail();
-      showToast(state, '鐵門緊鎖。先裝上大齒輪並解開門邊的星座轉盤。', 'warn');
+      showToast(state, '鐵門緊鎖，裝上齒輪並對齊星座轉盤即可開啟。', 'warn');
       return;
     }
     state.screen = SCREEN_ENDING;
-    announce('The heavy iron door opens. The ship passes safely through the storm.');
+    announce('Iron door opens. The storm clears and the ship sails safely past the reef.');
     return;
   }
 
   if (hotspotId === 'window') {
-    if (item) {
-      audio.playGentleFail();
-      showToast(state, wrongItemMessage(item, hotspotId), 'warn');
-      return;
+    if (state.gearInstalled) {
+      showToast(state, '光束節奏：1閃 ✦ 羅盤 → 2閃 ☾ 新月 → 3閃 ⚓ 錨星！', 'good', 4.8);
+    } else {
+      showToast(state, '暴風雨中遠船正逼近暗礁，裝上大齒輪即可啟動光束引導節奏！', 'info', 4.5);
     }
-    showToast(state, '暴風雨中有一艘遠船正朝礁石駛來，快打開鐵門並穩住燈塔光束！', 'info', 4.2);
   }
 }
 
@@ -287,13 +368,13 @@ export function pressKeypadKey(state, key, audio, announce) {
       markProgress(state);
       audio.playSafeOpen();
       audio.playPickup();
-      showToast(state, '密碼正確！保險箱彈開，獲得「大齒輪」。', 'good', 5.0);
-      announce('Safe unlocked with code 1107! Found Large Gear.');
+      showToast(state, '密碼 1174 正確！保險箱彈開，獲得「大齒輪」！', 'good', 5.2);
+      announce('Safe unlocked with code 1174! Found Large Gear.');
     } else {
-      state.keypadErrorTimer = 0.7;
+      state.keypadErrorTimer = 0.72;
       state.keypadShakeTimer = 0.45;
       audio.playKeypadError();
-      showToast(state, '密碼錯誤！檢查看看牆上時鐘與星圖海報的大金星數量。', 'warn', 3.5);
+      showToast(state, '密碼錯誤！核對：時鐘(11) + 金星(7) + 書架日誌(#4)。', 'warn', 3.8);
       state.keypadInput = '';
       announce('Wrong safe code.');
     }
@@ -303,7 +384,6 @@ export function pressKeypadKey(state, key, audio, announce) {
     state.keypadInput += key;
     audio.playKeypadBeep(key);
     if (state.keypadInput.length === 4) {
-      // Auto-check on 4th digit so both click and keyboard feel crisp
       pressKeypadKey(state, 'enter', audio, announce);
     }
   }
@@ -312,8 +392,7 @@ export function pressKeypadKey(state, key, audio, announce) {
 export function rotateDialSlot(state, slotIndex, delta, audio) {
   if (state.modal !== MODAL_DIAL || state.dialSolved) return;
   const count = PUZZLE.dialSymbols.length;
-  const next = (state.dialIndices[slotIndex] + delta + count) % count;
-  state.dialIndices[slotIndex] = next;
+  state.dialIndices[slotIndex] = (state.dialIndices[slotIndex] + delta + count) % count;
   audio.playDialTurn();
 }
 
@@ -327,16 +406,16 @@ export function confirmDial(state, audio, announce) {
     state.modal = MODAL_NONE;
     state.screen = SCREEN_ENDING;
     markProgress(state);
-    spawnSparkles(state, 1010, 460, 22, '#6de0a8');
-    spawnSparkles(state, 1168, 340, 26, '#ffd875');
+    spawnSparkles(state, 1010, 460, 22, '#6de6ad');
+    spawnSparkles(state, 1168, 340, 28, '#ffd875');
     audio.playGearTurn();
     audio.playDoorOpen();
-    showToast(state, '三道鎖全數解開！鐵門開啟，船隻平安通過暗礁！', 'good', 6.0);
-    announce('All three locks solved! Iron door opens and the lighthouse guides the ship safely home.');
+    showToast(state, '暴風雨已歇！鐵門開啟，船隻順著晨光與光束平安歸航！', 'good', 6.5);
+    announce('All three locks solved! The storm clears and the ship passes safely home.');
   } else {
     state.dialErrorTimer = 0.65;
     audio.playKeypadError();
-    showToast(state, '轉盤順序不對，點擊星圖海報確認 I → II → III 符號。', 'warn', 3.5);
+    showToast(state, '順序不符！請對照窗外光束閃爍紀錄：1閃羅盤 → 2閃新月 → 3閃錨星。', 'warn', 4.0);
     announce('Dial alignment incorrect.');
   }
 }

@@ -1,5 +1,5 @@
-// Central mutable game state, inventory helpers, stall hint timer, flying-item animations,
-// toast messages, and screen status constants.
+// Central mutable game state for v2: multi-stage drawer & plaque progress,
+// logbook clue inspection, live window beacon flash rhythm, rain fade, and animations.
 
 import { HINT_DELAY_SECONDS, INVENTORY_SLOTS, ITEMS, PUZZLE } from './config.js';
 
@@ -13,7 +13,7 @@ export const MODAL_CHART = 'chart';
 export const MODAL_DIAL = 'dial';
 
 export function createGameState() {
-  const state = {
+  return {
     screen: SCREEN_PLAY,
     modal: MODAL_NONE,
     time: 0,
@@ -22,40 +22,61 @@ export function createGameState() {
     hintAvailable: false,
     hintOpen: false,
 
-    // Atmospheric timers
-    beamAngle: -0.32,
-    lightningTimer: 3.4,
+    // Atmospheric & lighting timers
+    beamAngle: -0.25,
+    lightningTimer: 3.6,
     lightningFlash: 0,
-    lightningSeed: 1,
+    lightningSeed: 7,
+    rainIntensity: 1,
     doorOpenProgress: 0,
     shipProgress: 0.28,
 
-    // Lock 1: Bookshelf -> Brass Key -> Desk Drawer -> Note & Screwdriver
-    bookPulled: false,
+    // Live beacon signal rhythm (active once gear is installed!)
+    signalActiveIndex: 0,
+    signalTimer: 0,
+    signalPulseFlash: 0,
+
+    // Lock 1: Screwdriver beside oil lamp -> Unscrew bookshelf plaque -> Key -> Drawer -> Note
+    screwdriverPicked: false,
+    hasScrewdriver: false,
+    plaqueRemoved: false,
+    keyRevealed: false,
     hasKey: false,
     keyUsed: false,
     drawerOpen: false,
+    drawerProgress: 0, // 0 = closed, 0.52 = half-open preview, 1 = fully open
     hasNote: false,
-    hasScrewdriver: false,
 
-    // Lock 2: Screwdriver unscrews safe plate -> Keypad (1107) -> Large Gear
-    safeCoverRemoved: false,
+    // Lock 2: Two-stage safe deduction (11:00 -> 11, 7 stars -> 7, Logbook #4 -> 4 => 1174)
+    logbookInspected: false,
     safeUnlocked: false,
     hasGear: false,
     keypadInput: '',
     keypadErrorTimer: 0,
     keypadShakeTimer: 0,
 
-    // Lock 3: Install Large Gear -> Constellation Dial -> Iron Door opens
+    // Lock 3: Install Large Gear -> Beacon Flash Rhythm -> Constellation Dial -> Door opens
     gearInstalled: false,
     gearRotation: 0,
     gearSpinSpeed: 0,
-    dialIndices: [3, 4, 5], // Start deliberately wrong: wave, crown, beacon
+    dialIndices: [3, 4, 5],
+    dialCursor: 0,
     dialSolved: false,
     dialErrorTimer: 0,
     doorUnlocked: false,
 
-    // Inventory & interactions
+    // Collectibles: 3 Keeper's Journal pages (independent of inventory slots)
+    journalPages: [],
+
+    // Keeper's Cat companion: rests on rug, walks to window on click, tracks beam, sits at open door!
+    catMode: 'rug', // 'rug' | 'walking' | 'window' | 'door'
+    catX: 668,
+    catY: 572,
+    catTargetX: 668,
+    catHeadAngle: 0,
+    catMeowTimer: 0,
+
+    // Inventory & interaction
     inventory: [],
     selectedItem: null,
     hoveredId: null,
@@ -63,21 +84,18 @@ export function createGameState() {
     muted: false,
 
     // Feedback juice
-    toastText: '暴風雨逼近！檢查書架暗格，重新點亮燈塔吧。',
-    toastKind: 'info', // 'info' | 'good' | 'warn'
+    toastText: '暴風雨逼近！先撿起油燈旁的「螺絲起子」吧。',
+    toastKind: 'info',
     toastTimer: 6.5,
     flyingItems: [],
     sparkles: [],
     lastAnnounced: '',
   };
-
-  return state;
 }
 
 export function resetGameState(state) {
-  const fresh = createGameState();
   const keepMuted = state.muted;
-  Object.assign(state, fresh);
+  Object.assign(state, createGameState());
   state.muted = keepMuted;
 }
 
@@ -88,7 +106,7 @@ export function slotCenter(index) {
   };
 }
 
-export function showToast(state, text, kind = 'info', duration = 3.8) {
+export function showToast(state, text, kind = 'info', duration = 4.2) {
   state.toastText = text;
   state.toastKind = kind;
   state.toastTimer = duration;
@@ -114,22 +132,25 @@ export function grantItem(state, itemId, fromX, fromY) {
     progress: 0,
   });
   spawnSparkles(state, fromX, fromY, 14, '#ffd875');
+  if (itemId === 'screwdriver') {
+    state.screwdriverPicked = true;
+    state.hasScrewdriver = true;
+  }
   if (itemId === 'key') state.hasKey = true;
   if (itemId === 'note') state.hasNote = true;
-  if (itemId === 'screwdriver') state.hasScrewdriver = true;
   if (itemId === 'gear') state.hasGear = true;
   return true;
 }
 
 export function spawnSparkles(state, x, y, count = 12, color = '#ffd875') {
   for (let i = 0; i < count; i += 1) {
-    const angle = (Math.PI * 2 * i) / count + (Math.sin(state.time * 17 + i) * 0.25);
-    const speed = 45 + ((i * 29) % 75);
+    const angle = (Math.PI * 2 * i) / count + Math.sin(state.time * 17 + i) * 0.25;
+    const speed = 45 + ((i * 29) % 78);
     state.sparkles.push({
       x,
       y,
       vx: Math.cos(angle) * speed,
-      vy: Math.sin(angle) * speed - 20,
+      vy: Math.sin(angle) * speed - 22,
       life: 0,
       maxLife: 0.45 + ((i * 13) % 30) / 100,
       size: 2.5 + (i % 3) * 1.4,
@@ -150,61 +171,94 @@ export function getDialSymbolNames(state) {
   return state.dialIndices.map((idx) => PUZZLE.dialSymbols[idx]);
 }
 
-export function getSelectedItemMeta(state) {
-  return state.selectedItem ? ITEMS[state.selectedItem] : null;
-}
-
-export function stepStateTimers(state, dt) {
+export function stepStateTimers(state, dt, audio = null) {
   state.time += dt;
+
   if (state.screen === SCREEN_PLAY) {
     state.elapsed += dt;
     state.stalledSeconds += dt;
-    if (state.stalledSeconds >= HINT_DELAY_SECONDS) {
-      state.hintAvailable = true;
-    }
+    if (state.stalledSeconds >= HINT_DELAY_SECONDS) state.hintAvailable = true;
+    state.rainIntensity = Math.min(1, state.rainIntensity + dt * 0.5);
+  } else {
+    // Rain clears smoothly at the dawn ending!
+    state.rainIntensity = Math.max(0, state.rainIntensity - dt * 0.65);
+    state.shipProgress = Math.min(0.72, state.shipProgress + dt * 0.05);
+    state.doorOpenProgress = Math.min(1, state.doorOpenProgress + dt * 0.85);
+  }
+
+  // Smooth drawer slide
+  const targetDrawer = state.drawerOpen ? 1 : state.drawerProgress;
+  if (state.drawerOpen && state.drawerProgress < 1) {
+    state.drawerProgress = Math.min(1, targetDrawer, state.drawerProgress + dt * 2.2);
   }
 
   // Sweeping Fresnel lighthouse beam
-  const beamSpeed = state.screen === SCREEN_ENDING ? 0.55 : 0.36;
-  state.beamAngle = Math.sin(state.time * beamSpeed) * 0.62;
+  const beamSpeed = state.screen === SCREEN_ENDING ? 0.52 : 0.42;
+  state.beamAngle = Math.sin(state.time * beamSpeed) * 0.68;
 
-  // Ship glides smoothly across horizon (closer & safer during ending)
-  if (state.screen === SCREEN_ENDING) {
-    state.shipProgress = Math.min(0.68, state.shipProgress + dt * 0.045);
-    state.doorOpenProgress = Math.min(1, state.doorOpenProgress + dt * 0.85);
-  } else {
-    state.shipProgress = 0.28 + Math.sin(state.time * 0.14) * 0.04;
-  }
-
-  // Occasional storm lightning
   if (state.screen === SCREEN_PLAY) {
+    state.shipProgress = 0.27 + Math.sin(state.time * 0.14) * 0.04;
     state.lightningTimer -= dt;
     if (state.lightningTimer <= 0) {
       state.lightningFlash = 1;
       state.lightningSeed = (state.lightningSeed * 1664525 + 1013904223) >>> 0;
-      state.lightningTimer = 7.5 + (state.lightningSeed % 60) / 10;
+      state.lightningTimer = 7.2 + (state.lightningSeed % 55) / 10;
+      if (audio) audio.playThunder();
     }
   }
   if (state.lightningFlash > 0) {
-    state.lightningFlash = Math.max(0, state.lightningFlash - dt * 2.8);
+    state.lightningFlash = Math.max(0, state.lightningFlash - dt * 2.5);
   }
 
-  // Gear rotation
+  // Gear rotation & live beacon signal rhythm
   if (state.gearInstalled) {
-    const targetSpeed = state.dialSolved ? 1.8 : 0.25;
+    const targetSpeed = state.dialSolved ? 2.0 : 0.45;
     state.gearSpinSpeed += (targetSpeed - state.gearSpinSpeed) * Math.min(1, dt * 4);
     state.gearRotation += state.gearSpinSpeed * dt;
+
+    if (state.screen === SCREEN_PLAY) {
+      state.signalTimer += dt;
+      if (state.signalTimer >= 1.9) {
+        state.signalTimer = 0;
+        state.signalActiveIndex = (state.signalActiveIndex + 1) % PUZZLE.signalSteps.length;
+        state.signalPulseFlash = 1;
+        if (audio) audio.playBeaconPulse(state.signalActiveIndex + 1);
+      }
+      if (state.signalPulseFlash > 0) {
+        state.signalPulseFlash = Math.max(0, state.signalPulseFlash - dt * 1.9);
+      }
+    }
   }
 
-  // Keypad error shake decay
+  // Rain fades and cat trots happily to the open golden door at ending!
+  if (state.screen === SCREEN_ENDING) {
+    state.catMode = 'door';
+    state.catTargetX = 1094;
+    const dx = state.catTargetX - state.catX;
+    if (Math.abs(dx) > 2) state.catX += Math.sign(dx) * Math.min(Math.abs(dx), dt * 185);
+    state.catY = 562;
+  } else if (state.catMode === 'walking') {
+    const dx = state.catTargetX - state.catX;
+    if (Math.abs(dx) <= 3) {
+      state.catX = state.catTargetX;
+      state.catMode = 'window';
+    } else {
+      state.catX += Math.sign(dx) * Math.min(Math.abs(dx), dt * 145);
+    }
+    state.catY = 566 + Math.sin(state.time * 16) * 2.5;
+  } else if (state.catMode === 'window') {
+    state.catY = 560;
+    // Gently turn head tracking the sweeping Fresnel lighthouse beam
+    const targetHead = Math.sin(state.beamAngle) * 0.38;
+    state.catHeadAngle += (targetHead - state.catHeadAngle) * Math.min(1, dt * 6);
+  }
+  if (state.catMeowTimer > 0) state.catMeowTimer = Math.max(0, state.catMeowTimer - dt);
+
+  // Error & shake decays
   if (state.keypadErrorTimer > 0) state.keypadErrorTimer = Math.max(0, state.keypadErrorTimer - dt);
   if (state.keypadShakeTimer > 0) state.keypadShakeTimer = Math.max(0, state.keypadShakeTimer - dt);
   if (state.dialErrorTimer > 0) state.dialErrorTimer = Math.max(0, state.dialErrorTimer - dt);
-
-  // Toast fade timer
-  if (state.toastTimer > 0) {
-    state.toastTimer = Math.max(0, state.toastTimer - dt);
-  }
+  if (state.toastTimer > 0) state.toastTimer = Math.max(0, state.toastTimer - dt);
 
   // Flying pickup animations
   for (let i = state.flyingItems.length - 1; i >= 0; i -= 1) {
@@ -225,4 +279,8 @@ export function stepStateTimers(state, dt) {
     p.vy += 90 * dt;
     if (p.life >= p.maxLife) state.sparkles.splice(i, 1);
   }
+}
+
+export function getItemSummary(itemId) {
+  return ITEMS[itemId] || null;
 }

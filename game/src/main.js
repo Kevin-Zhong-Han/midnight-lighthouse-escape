@@ -1,5 +1,4 @@
-// Boot module and main fixed-step game loop for Midnight Lighthouse — The Keeper's Last Watch.
-// Supports ?shot=cover|keypad|inventory|ending for deterministic real-browser screenshots.
+// Boot module and fixed-step loop for Midnight Lighthouse — The Keeper's Last Watch (v2).
 
 import { createAudioEngine } from './audio.js';
 import { PALETTE, STAGE, STEP } from './config.js';
@@ -11,7 +10,6 @@ import { stageShot } from './shots.js';
 import { createGameState, stepStateTimers } from './state.js';
 
 const MAX_FRAME = 0.25;
-
 const params = new URLSearchParams(window.location.search);
 const shot = params.get('shot');
 
@@ -20,7 +18,6 @@ const statusEl = document.getElementById('status');
 const ctx = canvas.getContext('2d');
 const state = createGameState();
 const audio = createAudioEngine();
-
 const view = { scale: 1, x: 0, y: 0 };
 
 function resize() {
@@ -70,23 +67,19 @@ if (shot) {
   attachInput(canvas, state, view, audio, announce);
   let accumulator = 0;
   let last = performance.now();
-  let lastFlash = 0;
 
   function frame(now) {
     requestAnimationFrame(frame);
     accumulator += Math.min((now - last) / 1000, MAX_FRAME);
     last = now;
     while (accumulator >= STEP) {
-      stepStateTimers(state, STEP);
-      if (state.lightningFlash > 0.9 && lastFlash <= 0.5) {
-        audio.playThunder();
-      }
-      lastFlash = state.lightningFlash;
+      stepStateTimers(state, STEP, audio);
       accumulator -= STEP;
     }
+    audio.setRainLevel(state.rainIntensity);
     render();
   }
 
-  announce('Midnight Lighthouse — The Keeper\'s Last Watch. Inspect the tilted logbook on the left bookshelf.');
+  announce('Midnight Lighthouse v2. Pick up the screwdriver beside the warm oil lamp.');
   requestAnimationFrame(frame);
 }
